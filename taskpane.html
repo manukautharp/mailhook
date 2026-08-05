@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MailHook Dashboard</title>
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<script src="crypto.js"></script>
+<script src="graph.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--ink:#0f1117;--muted:#6b7280;--border:#e5e7eb;--red:#c0392b;--green:#16a34a;--blue:#0078d4;--bg:#f8f9fa;--card:#fff}
+body{font-family:'Segoe UI',sans-serif;background:var(--bg);color:var(--ink);font-size:13px}
+.header{background:var(--ink);padding:14px 16px;display:flex;align-items:center;justify-content:space-between}
+.logo{color:#fff;font-size:15px;font-weight:700;letter-spacing:-0.3px}
+.logo span{color:#f87171}
+.tagline{color:#9ca3af;font-size:11px;margin-top:1px}
+.refresh-btn{background:none;border:1px solid #374151;color:#9ca3af;padding:5px 10px;border-radius:5px;cursor:pointer;font-size:11px}
+.refresh-btn:hover{border-color:#6b7280;color:#fff}
+.tabs{display:flex;background:#fff;border-bottom:1px solid var(--border)}
+.tab{flex:1;padding:10px;text-align:center;font-size:12px;font-weight:600;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent}
+.tab.active{color:var(--ink);border-bottom-color:var(--ink)}
+.body{padding:12px;overflow-y:auto;height:calc(100vh - 110px)}
+.status{border-radius:8px;padding:10px 12px;font-size:12px;margin-bottom:12px;display:none}
+.status.info{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;display:block}
+.status.success{background:#f0fdf4;color:var(--green);border:1px solid #bbf7d0;display:block}
+.status.error{background:#fef2f2;color:var(--red);border:1px solid #fecaca;display:block}
+.email-card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:14px;margin-bottom:10px;transition:.15s}
+.email-card:hover{border-color:#9ca3af}
+.email-card.killed{opacity:.6;border-style:dashed}
+.card-top{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:8px}
+.card-subject{font-weight:600;font-size:13px;color:var(--ink);flex:1;margin-right:8px}
+.badge{font-size:10px;font-weight:700;padding:3px 8px;border-radius:20px;white-space:nowrap}
+.badge.active{background:#dcfce7;color:#15803d}
+.badge.killed{background:#fee2e2;color:#dc2626}
+.badge.expired{background:#f3f4f6;color:#6b7280}
+.card-meta{font-size:11px;color:var(--muted);margin-bottom:10px;line-height:1.6}
+.card-meta strong{color:var(--ink)}
+.card-actions{display:flex;gap:6px}
+.btn-sm{padding:6px 12px;border:none;border-radius:5px;font-size:11px;font-weight:600;cursor:pointer;transition:.15s}
+.btn-kill{background:#fef2f2;color:var(--red);border:1px solid #fecaca}
+.btn-kill:hover{background:var(--red);color:#fff}
+.btn-view{background:#eff6ff;color:var(--blue);border:1px solid #bfdbfe}
+.btn-view:hover{background:var(--blue);color:#fff}
+.btn-audit{background:#f9fafb;color:var(--muted);border:1px solid var(--border)}
+.btn-audit:hover{background:#e5e7eb;color:var(--ink)}
+.empty{text-align:center;padding:40px 20px;color:var(--muted)}
+.empty-icon{font-size:36px;margin-bottom:12px}
+.empty-title{font-weight:600;font-size:14px;color:var(--ink);margin-bottom:4px}
+.loading{display:flex;align-items:center;gap:10px;padding:20px;color:var(--muted)}
+.spinner{width:16px;height:16px;border:2px solid #e5e7eb;border-top-color:var(--blue);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.audit-entry{padding:8px 0;border-bottom:1px solid var(--border);font-size:11px}
+.audit-entry:last-child{border-bottom:none}
+.audit-event{font-weight:600;color:var(--ink)}
+.audit-meta{color:var(--muted);margin-top:2px}
+.kill-banner{background:#0f1117;color:#fff;padding:12px 14px;border-radius:8px;margin-bottom:12px;font-size:12px}
+.kill-banner strong{color:#f87171}
+.uuid-chip{font-family:monospace;font-size:10px;background:#f3f4f6;padding:2px 6px;border-radius:4px;color:#374151}
+.pane{display:none}
+.pane.active{display:block}
+</style>
+</head>
+<body>
+<div class="header">
+  <div>
+    <div class="logo">Mail<span>Hook</span></div>
+    <div class="tagline">Your fishing rod control panel</div>
+  </div>
+  <button class="refresh-btn" onclick="loadAll()">↻ Refresh</button>
+</div>
+<div class="tabs">
+  <div class="tab active" onclick="switchTab('sent')">📤 Sent</div>
+  <div class="tab" onclick="switchTab('kill')">☠️ Kill</div>
+  <div class="tab" onclick="switchTab('audit')">📋 Audit</div>
+</div>
+<div class="body">
+  <div id="status" class="status"></div>
+  <div id="pane-sent" class="pane active">
+    <div id="sentList"><div class="loading"><div class="spinner"></div>Loading secure emails...</div></div>
+  </div>
+  <div id="pane-kill" class="pane">
+    <div class="kill-banner">
+      Enter a UUID to <strong>permanently kill</strong> a secure email.<br>
+      Vendor will see retraction on their next open — from any folder, any device.
+    </div>
+    <input type="text" id="killUUID" placeholder="SM-1234567890-ABCDEFGHI" style="width:100%;border:1px solid #e5e7eb;border-radius:6px;padding:8px 10px;font-size:12px;font-family:monospace;margin-bottom:8px;outline:none">
+    <button onclick="doKill()" style="width:100%;padding:10px;background:#c0392b;color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer;font-size:13px">☠️ Kill This Email</button>
+    <p style="font-size:11px;color:#9ca3af;margin-top:10px;text-align:center">This action is permanent and logged in the audit trail.</p>
+  </div>
+  <div id="pane-audit" class="pane">
+    <div id="auditList"><div class="loading"><div class="spinner"></div>Loading audit log...</div></div>
+  </div>
+</div>
+<script>
+let auditLog=[];
+let secureEmails=[];
+
+Office.onReady(()=>{loadAll();});
+
+function switchTab(tab){
+  document.querySelectorAll('.tab').forEach((t,i)=>{
+    t.classList.toggle('active',['sent','kill','audit'][i]===tab);
+  });
+  document.querySelectorAll('.pane').forEach(p=>p.classList.remove('active'));
+  document.getElementById('pane-'+tab).classList.add('active');
+}
+
+function showStatus(msg,type){
+  const el=document.getElementById('status');
+  el.textContent=msg;
+  el.className='status '+type;
+  setTimeout(()=>el.className='status',4000);
+}
+
+async function loadAll(){
+  await loadSentEmails();
+  await checkInboxForKillSignals();
+}
+
+async function loadSentEmails(){
+  const el=document.getElementById('sentList');
+  el.innerHTML='<div class="loading"><div class="spinner"></div>Scanning sent folder...</div>';
+  try{
+    const res=await SMGraph.getSentItems(100);
+    const msgs=res.value||[];
+    secureEmails=msgs.filter(m=>{
+      const body=m.body?.content||'';
+      return body.includes('SMBEGIN:');
+    }).map(m=>{
+      const meta=SMCrypto.extractFromEmail(m.body.content);
+      return{...m,meta};
+    });
+    renderSentList();
+  }catch(e){
+    el.innerHTML=`<div class="empty"><div class="empty-icon">⚠️</div><div class="empty-title">Could not load emails</div><p>${e.message}</p></div>`;
+  }
+}
+
+function renderSentList(){
+  const el=document.getElementById('sentList');
+  if(!secureEmails.length){
+    el.innerHTML='<div class="empty"><div class="empty-icon">🎣</div><div class="empty-title">No secure emails yet</div><p>Use the compose pane to send your first secure email.</p></div>';
+    return;
+  }
+  el.innerHTML=secureEmails.map(m=>{
+    const meta=m.meta||{};
+    const status=meta.status||'UNKNOWN';
+    const to=m.toRecipients?.map(r=>r.emailAddress?.address).join(', ')||'—';
+    const sent=m.sentDateTime?new Date(m.sentDateTime).toLocaleString():'—';
+    const expiry=meta.expiry==='never'?'Never':meta.expiry?new Date(meta.expiry).toLocaleDateString():'—';
+    const isActive=status==='ACTIVE';
+    return`<div class="email-card ${isActive?'':'killed'}" id="card-${meta.uuid}">
+<div class="card-top">
+<div class="card-subject">${m.subject?.replace('[SECURE] ','')||'(no subject)'}</div>
+<span class="badge ${status.toLowerCase()}">${status==='ACTIVE'?'🟢 ACTIVE':status==='KILLED'?'🔴 KILLED':'⚫ '+status}</span>
+</div>
+<div class="card-meta">
+<strong>To:</strong> ${to}<br>
+<strong>Sent:</strong> ${sent}<br>
+<strong>Expires:</strong> ${expiry}<br>
+<strong>UUID:</strong> <span class="uuid-chip">${meta.uuid||'—'}</span>
+</div>
+${isActive?`<div class="card-actions">
+<button class="btn-sm btn-kill" onclick="killByUUID('${meta.uuid}','${m.id}')">☠️ Kill Now</button>
+<button class="btn-sm btn-audit" onclick="showAuditForUUID('${meta.uuid}')">📋 Audit</button>
+</div>`:`<div style="font-size:11px;color:#9ca3af">This email has been killed — vendor sees retraction.</div>`}
+</div>`;
+  }).join('');
+}
+
+async function killByUUID(uuid,msgId){
+  if(!confirm(`Kill email ${uuid}?\n\nVendor will permanently see "Message Recalled" on next open.`))return;
+  showStatus('Killing email...','info');
+  try{
+    const msg=await SMGraph.getMessage(msgId);
+    const body=msg.body.content;
+    const meta=SMCrypto.extractFromEmail(body);
+    if(!meta){showStatus('Could not find secure payload','error');return;}
+    const myEmail=await SMGraph.getMyEmail();
+    const updated=body.replace(`SMBEGIN:${uuid}:${meta.encryptedKey}:${meta.expiry}:ACTIVE:SMEND`,`SMBEGIN:${uuid}:${meta.encryptedKey}:${meta.expiry}:KILLED:SMEND`);
+    await SMGraph.updateMessageBody(msgId,updated);
+    logAudit(uuid,'KILLED_BY_TEAM',myEmail);
+    showStatus(`✅ Email ${uuid} killed successfully.`,'success');
+    await loadSentEmails();
+  }catch(e){
+    showStatus('Error: '+e.message,'error');
+  }
+}
+
+async function doKill(){
+  const uuid=document.getElementById('killUUID').value.trim();
+  if(!uuid){showStatus('Enter a UUID','error');return;}
+  showStatus('Searching...','info');
+  try{
+    const msg=await SMGraph.searchSentByUUID(uuid);
+    if(!msg){showStatus('Email not found','error');return;}
+    await killByUUID(uuid,msg.id);
+    document.getElementById('killUUID').value='';
+  }catch(e){
+    showStatus('Error: '+e.message,'error');
+  }
+}
+
+async function checkInboxForKillSignals(){
+  try{
+    const msgs=await SMGraph.searchInboxForKill();
+    for(const msg of msgs){
+      const body=msg.body?.content||'';
+      const kill=SMCrypto.extractKillPayload(body);
+      if(kill){
+        const sentMsg=await SMGraph.searchSentByUUID(kill.uuid);
+        if(sentMsg){
+          const meta=SMCrypto.extractFromEmail(sentMsg.body.content);
+          if(meta&&meta.status==='ACTIVE'){
+            const updated=sentMsg.body.content.replace(`SMBEGIN:${kill.uuid}:${meta.encryptedKey}:${meta.expiry}:ACTIVE:SMEND`,`SMBEGIN:${kill.uuid}:${meta.encryptedKey}:${meta.expiry}:KILLED:SMEND`);
+            await SMGraph.updateMessageBody(sentMsg.id,updated);
+            logAudit(kill.uuid,'AUTO_KILLED',kill.killedBy);
+          }
+        }
+      }
+    }
+  }catch(e){}
+}
+
+function logAudit(uuid,event,by){
+  auditLog.push({uuid,event,by,timestamp:new Date().toLocaleString()});
+  renderAudit();
+}
+
+function renderAudit(){
+  const el=document.getElementById('auditList');
+  if(!auditLog.length){
+    el.innerHTML='<div class="empty"><div class="empty-icon">📋</div><div class="empty-title">No activity yet</div><p>Kill events and opens will appear here.</p></div>';
+    return;
+  }
+  el.innerHTML=auditLog.slice().reverse().map(e=>`<div class="audit-entry">
+<div class="audit-event">${e.event}</div>
+<div class="audit-meta"><span class="uuid-chip">${e.uuid}</span> · ${e.by} · ${e.timestamp}</div>
+</div>`).join('');
+}
+
+function showAuditForUUID(uuid){
+  switchTab('audit');
+  const relevant=auditLog.filter(e=>e.uuid===uuid);
+  if(!relevant.length){showStatus('No audit entries for this UUID yet','info');return;}
+}
+</script>
+</body>
+</html>

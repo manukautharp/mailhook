@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MailHook Compose</title>
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<script src="crypto.js"></script>
+<script src="graph.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--ink:#0f1117;--muted:#6b7280;--border:#e5e7eb;--red:#c0392b;--green:#16a34a;--blue:#0078d4;--bg:#f8f9fa;--card:#fff}
+body{font-family:'Segoe UI',sans-serif;background:var(--bg);color:var(--ink);font-size:13px;height:100vh;overflow:hidden}
+.header{background:var(--ink);padding:14px 16px;display:flex;align-items:center;gap:10px}
+.logo{color:#fff;font-size:15px;font-weight:700;letter-spacing:-0.3px}
+.logo span{color:#f87171}
+.tagline{color:#9ca3af;font-size:11px;margin-top:1px}
+.body{padding:16px;overflow-y:auto;height:calc(100vh - 60px)}
+.section{margin-bottom:16px}
+.label{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px}
+.toggle-row{display:flex;align-items:center;justify-content:space-between;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px 14px}
+.toggle-info{flex:1}
+.toggle-title{font-weight:600;font-size:13px;color:var(--ink)}
+.toggle-sub{font-size:11px;color:var(--muted);margin-top:2px}
+.switch{position:relative;width:40px;height:22px;flex-shrink:0}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;inset:0;background:#d1d5db;border-radius:22px;cursor:pointer;transition:.2s}
+.slider:before{content:"";position:absolute;width:16px;height:16px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.2s}
+input:checked+.slider{background:var(--blue)}
+input:checked+.slider:before{transform:translateX(18px)}
+.field{width:100%;border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:12px;font-family:'Segoe UI',sans-serif;background:var(--card);color:var(--ink);outline:none}
+.field:focus{border-color:var(--blue)}
+select.field{cursor:pointer}
+.btn{width:100%;padding:11px;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;transition:.15s}
+.btn-primary{background:var(--ink);color:#fff}
+.btn-primary:hover{background:#1f2937}
+.btn-primary:disabled{background:#9ca3af;cursor:not-allowed}
+.btn-kill{background:var(--red);color:#fff;margin-top:8px}
+.btn-kill:hover{background:#a93226}
+.status{border-radius:8px;padding:10px 12px;font-size:12px;margin-bottom:12px;display:none}
+.status.info{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;display:block}
+.status.success{background:#f0fdf4;color:var(--green);border:1px solid #bbf7d0;display:block}
+.status.error{background:#fef2f2;color:var(--red);border:1px solid #fecaca;display:block}
+.divider{border:none;border-top:1px solid var(--border);margin:16px 0}
+.recipients-box{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px 14px}
+.recipient-item{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px}
+.recipient-dot{width:6px;height:6px;border-radius:50%;background:var(--green);flex-shrink:0}
+.kill-section{background:#fff5f5;border:1px solid #fecaca;border-radius:8px;padding:14px}
+.kill-title{font-weight:700;color:var(--red);font-size:13px;margin-bottom:4px}
+.kill-sub{font-size:11px;color:#9ca3af;margin-bottom:10px}
+.loading{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
+.spinner{width:14px;height:14px;border:2px solid #e5e7eb;border-top-color:var(--blue);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="header">
+  <div>
+    <div class="logo">Mail<span>Hook</span></div>
+    <div class="tagline">Cast it. Control it. Kill it.</div>
+  </div>
+</div>
+<div class="body">
+  <div id="status" class="status"></div>
+  <div class="section">
+    <div class="label">Secure Send</div>
+    <div class="toggle-row">
+      <div class="toggle-info">
+        <div class="toggle-title">🔐 Encrypt this email</div>
+        <div class="toggle-sub">Content hidden until recipient requests key</div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="toggleSecure" checked>
+        <span class="slider"></span>
+      </label>
+    </div>
+  </div>
+  <div id="secureOptions">
+    <div class="section">
+      <div class="label">Auto-expire after</div>
+      <select class="field" id="expiry">
+        <option value="never">Never (manual kill only)</option>
+        <option value="1">1 day</option>
+        <option value="3">3 days</option>
+        <option value="7" selected>7 days</option>
+        <option value="14">14 days</option>
+        <option value="30">30 days</option>
+      </select>
+    </div>
+    <div class="section">
+      <div class="label">Notify team members (comma separated emails)</div>
+      <input type="text" class="field" id="teamEmails" placeholder="ashok@accenture.com, dilip@accenture.com">
+    </div>
+    <button class="btn btn-primary" id="btnSendSecure" onclick="sendSecure()">🔐 Send Secure</button>
+  </div>
+  <hr class="divider">
+  <div class="kill-section">
+    <div class="kill-title">☠️ Kill a Sent Email</div>
+    <div class="kill-sub">Paste UUID from a previously sent secure email to disable it for the vendor — permanently.</div>
+    <input type="text" class="field" id="killUUID" placeholder="SM-1234567890-ABCDEFGHI" style="margin-bottom:8px">
+    <button class="btn btn-kill" onclick="killEmail()">Kill this email</button>
+  </div>
+</div>
+<script>
+Office.onReady(()=>{
+  document.getElementById('toggleSecure').addEventListener('change',function(){
+    document.getElementById('secureOptions').style.display=this.checked?'block':'none';
+  });
+});
+
+function showStatus(msg,type){
+  const el=document.getElementById('status');
+  el.textContent=msg;
+  el.className='status '+type;
+}
+
+async function sendSecure(){
+  const btn=document.getElementById('btnSendSecure');
+  btn.disabled=true;
+  btn.textContent='Encrypting...';
+  showStatus('Preparing secure email...','info');
+  try{
+    const item=Office.context.mailbox.item;
+    const subject=await new Promise(r=>item.subject.getAsync(res=>r(res.value)));
+    const body=await new Promise(r=>item.body.getAsync(Office.CoercionType.Html,res=>r(res.value)));
+    const toRaw=await new Promise(r=>item.to.getAsync(res=>r(res.value)));
+    const recipients=toRaw.map(r=>r.emailAddress);
+    const expDays=document.getElementById('expiry').value;
+    const teamRaw=document.getElementById('teamEmails').value;
+    const teamEmails=teamRaw.split(',').map(e=>e.trim()).filter(Boolean);
+    const expiry=expDays==='never'?'never':new Date(Date.now()+parseInt(expDays)*86400000).toISOString();
+    const uuid=SMCrypto.generateUUID();
+    const key=await SMCrypto.generateKey();
+    const encryptedBody=await SMCrypto.encrypt(body,key);
+    const encryptedKey=await SMCrypto.encrypt(key,key);
+    const hiddenPayload=SMCrypto.hideInEmail(uuid,encryptedKey,expiry);
+    const shell=buildShellEmail(subject,uuid,hiddenPayload);
+    await new Promise((res,rej)=>item.body.setAsync(shell,{coercionType:Office.CoercionType.Html},r=>r.error?rej(r.error):res()));
+    await new Promise((res,rej)=>item.subject.setAsync(`[SECURE] ${subject}`,r=>r.error?rej(r.error):res()));
+    if(teamEmails.length){
+      await sendTeamNotification(teamEmails,subject,uuid,recipients,expiry,encryptedKey,key);
+    }
+    showStatus(`✅ Email secured. UUID: ${uuid}. Team notified.`,'success');
+    btn.textContent='✅ Ready to Send';
+  }catch(e){
+    showStatus('Error: '+e.message,'error');
+    btn.disabled=false;
+    btn.textContent='🔐 Send Secure';
+  }
+}
+
+function buildShellEmail(subject,uuid,hiddenPayload){
+  return`<div style="font-family:Segoe UI,sans-serif;max-width:600px">
+<div style="background:#0f1117;padding:20px 24px;border-radius:8px 8px 0 0">
+<span style="color:#fff;font-size:18px;font-weight:700">Mail<span style="color:#f87171">Hook</span></span>
+<p style="color:#9ca3af;font-size:12px;margin-top:4px">Secure Message</p>
+</div>
+<div style="background:#f8f9fa;padding:24px;border:1px solid #e5e7eb;border-top:none">
+<p style="color:#374151;font-size:14px;margin-bottom:16px">You have received a secure message regarding: <strong>${subject.replace('[SECURE] ','')}</strong></p>
+<p style="color:#6b7280;font-size:12px;margin-bottom:20px">This message is protected by MailHook encryption. Click the button below to view the content securely.</p>
+<a href="mailto:${uuid}@mailhook.request?subject=SMREQ-${uuid}" style="display:inline-block;background:#0f1117;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px">🔐 View Secure Message</a>
+<p style="color:#9ca3af;font-size:11px;margin-top:20px">Reference: ${uuid}</p>
+</div>
+${hiddenPayload}
+</div>`;
+}
+
+async function sendTeamNotification(teamEmails,subject,uuid,recipients,expiry,encryptedKey,key){
+  const myEmail=await SMGraph.getMyEmail();
+  const killPayload=SMCrypto.buildKillPayload(uuid,myEmail);
+  const html=buildTeamEmail(subject,uuid,recipients,expiry,killPayload,myEmail);
+  for(const email of teamEmails){
+    await SMGraph.sendEmail(email,`[MailHook] Secure email sent — ${subject}`,html);
+  }
+}
+
+function buildTeamEmail(subject,uuid,recipients,expiry,killPayload,sender){
+  const expText=expiry==='never'?'Manual kill only':new Date(expiry).toLocaleDateString();
+  return`<div style="font-family:Segoe UI,sans-serif;max-width:600px">
+<div style="background:#0f1117;padding:20px 24px;border-radius:8px 8px 0 0">
+<span style="color:#fff;font-size:18px;font-weight:700">Mail<span style="color:#f87171">Hook</span></span>
+<p style="color:#9ca3af;font-size:12px;margin-top:4px">Team Control Panel</p>
+</div>
+<div style="background:#f8f9fa;padding:24px;border:1px solid #e5e7eb;border-top:none">
+<p style="color:#374151;font-size:14px;margin-bottom:4px"><strong>${sender}</strong> sent a secure email</p>
+<table style="width:100%;margin:16px 0;border-collapse:collapse">
+<tr><td style="padding:6px 0;color:#6b7280;font-size:12px;width:90px">Subject</td><td style="padding:6px 0;font-size:12px;color:#111827">${subject}</td></tr>
+<tr><td style="padding:6px 0;color:#6b7280;font-size:12px">Recipients</td><td style="padding:6px 0;font-size:12px;color:#111827">${recipients.join(', ')}</td></tr>
+<tr><td style="padding:6px 0;color:#6b7280;font-size:12px">UUID</td><td style="padding:6px 0;font-size:12px;color:#111827;font-family:monospace">${uuid}</td></tr>
+<tr><td style="padding:6px 0;color:#6b7280;font-size:12px">Expires</td><td style="padding:6px 0;font-size:12px;color:#111827">${expText}</td></tr>
+<tr><td style="padding:6px 0;color:#6b7280;font-size:12px">Status</td><td style="padding:6px 0;font-size:12px"><span style="color:#16a34a;font-weight:600">🟢 ACTIVE</span></td></tr>
+</table>
+<p style="color:#374151;font-size:13px;font-weight:600;margin-bottom:12px">Team Actions:</p>
+<a href="mailto:mailhook.kill@internal?subject=SMKILL-${uuid}&body=Killing secure email ${uuid}" style="display:inline-block;background:#c0392b;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;font-weight:600;font-size:12px;margin-right:8px">☠️ Kill This Email</a>
+<p style="color:#9ca3af;font-size:11px;margin-top:16px">Clicking Kill This Email sends a kill signal that disables this email permanently for the vendor.</p>
+</div>
+${killPayload}
+</div>`;
+}
+
+async function killEmail(){
+  const uuid=document.getElementById('killUUID').value.trim();
+  if(!uuid){showStatus('Enter a UUID to kill','error');return;}
+  showStatus('Searching sent folder...','info');
+  try{
+    const msg=await SMGraph.searchSentByUUID(uuid);
+    if(!msg){showStatus('Email not found in sent folder','error');return;}
+    const body=msg.body.content;
+    const meta=SMCrypto.extractFromEmail(body);
+    if(!meta){showStatus('This is not a MailHook secure email','error');return;}
+    const updatedBody=body.replace(`SMBEGIN:${uuid}:${meta.encryptedKey}:${meta.expiry}:ACTIVE:SMEND`,`SMBEGIN:${uuid}:${meta.encryptedKey}:${meta.expiry}:KILLED:SMEND`);
+    await SMGraph.updateMessageBody(msg.id,updatedBody);
+    showStatus(`✅ Email ${uuid} killed. Vendor will see retraction on next open.`,'success');
+  }catch(e){
+    showStatus('Error: '+e.message,'error');
+  }
+}
+</script>
+</body>
+</html>
